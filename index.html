@@ -515,4 +515,410 @@
             <th>Hora</th>
             <th class="no-print col-acoes">Ações</th>
             <th class="no-print col-check">
-              <input type="checkbox" id="selectAll" class="custom-checkbox" onclick="alternarTodosCheckbox
+              <input type="checkbox" id="selectAll" class="custom-checkbox" onclick="alternarTodosCheckbox(this)" title="Selecionar Todos">
+            </th>
+          </tr>
+        </thead>
+        <tbody id="tabelaRegistros"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+  const SUPABASE_URL = "https://numxuxojslnujpsmrdwp.supabase.co";
+  const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im51bXh1eG9qc2xudWpwc21yZHdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkyMTk5ODUsImV4cCI6MjEwNDc5NTk4NX0.x9hi6BUpQY1UVPUQElaQGg2sE8H__IRqIy8OD0f2ShQ";
+  const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  const setoresValidos = [
+    "MOURA",
+    "LIGMINAS",
+    "ME",
+    "SEST/SENAT",
+    "BS CASH",
+    "REAL HOSPITAL PORTUGUÊS",
+    "CAU",
+    "SEFAZ",
+    "SEFAZ RS",
+    "EMLURB",
+    "DEFESA CIVIL",
+    "C. DO VALE",
+    "IPSEMG",
+    "RH",
+    "DETRAN",
+    "SEBRAE BA"
+  ];
+  let registrosCache = [];
+
+  const inputData = document.getElementById("dataRegistro");
+  const inputHora = document.getElementById("horaRegistro");
+
+  async function verificarSessao() {
+    const { data: { session } } = await _supabase.auth.getSession();
+    if (session) {
+      document.getElementById("loginScreen").style.display = "none";
+      document.getElementById("appContent").style.display = "block";
+      carregarDados();
+    } else {
+      document.getElementById("loginScreen").style.display = "block";
+      document.getElementById("appContent").style.display = "none";
+    }
+  }
+
+  document.getElementById("formLogin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = document.getElementById("loginEmail").value;
+    const password = document.getElementById("loginPassword").value;
+    const errDiv = document.getElementById("loginErrorAlert");
+    errDiv.style.display = "none";
+
+    const { data, error } = await _supabase.auth.signInWithPassword({ email, password });
+
+    if (error) {
+      errDiv.style.display = "block";
+      errDiv.innerText = "Falha no login: " + error.message;
+    } else {
+      verificarSessao();
+    }
+  });
+
+  async function fazerLogout() {
+    await _supabase.auth.signOut();
+    verificarSessao();
+  }
+
+  function atualizarHoraAtual() {
+    const agora = new Date();
+    inputHora.value = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  inputData.valueAsDate = new Date();
+  atualizarHoraAtual();
+  inputData.addEventListener('change', atualizarHoraAtual);
+
+  function mostrarErro(mensagem) {
+    const errDiv = document.getElementById("errorAlert");
+    errDiv.style.display = "block";
+    errDiv.innerText = mensagem;
+  }
+
+  document.getElementById("formSaida").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    document.getElementById("errorAlert").style.display = "none";
+
+    const registroId = document.getElementById("registroId").value;
+    const respValue = document.getElementById("responsavel").value.trim();
+
+    const dados = {
+      equipamento: document.getElementById("equipamento").value,
+      setor: document.getElementById("setor").value.trim().toUpperCase(),
+      lacre: document.getElementById("lacre").value,
+      responsavel: respValue !== "" ? respValue : "-",
+      chamado: document.getElementById("chamado").value,
+      data_registro: document.getElementById("dataRegistro").value,
+      hora_registro: document.getElementById("horaRegistro").value
+    };
+
+    if (registroId) {
+      const { error } = await _supabase
+        .from('saidas_equipamentos')
+        .update(dados)
+        .eq('id', registroId);
+
+      if (error) {
+        mostrarErro("Erro ao editar: " + error.message);
+      } else {
+        alert("Registro atualizado com sucesso!");
+        cancelarEdicao();
+        carregarDados();
+      }
+    } else {
+      const { error } = await _supabase
+        .from('saidas_equipamentos')
+        .insert([dados]);
+
+      if (error) {
+        mostrarErro("Erro de gravação: " + error.message);
+      } else {
+        alert("Saída de equipamento registrada com sucesso!");
+        document.getElementById("formSaida").reset();
+        inputData.valueAsDate = new Date();
+        atualizarHoraAtual();
+        carregarDados();
+      }
+    }
+  });
+
+  async function carregarDados() {
+    const { data, error } = await _supabase
+      .from('saidas_equipamentos')
+      .select('*')
+      .order('data_registro', { ascending: false });
+
+    if (error) {
+      mostrarErro("Erro ao carregar registros: " + error.message);
+      return;
+    }
+
+    registrosCache = data || [];
+    renderizarTabela(registrosCache);
+    renderizarEstatisticas(registrosCache);
+  }
+
+  function renderizarTabela(registros) {
+    const tbody = document.getElementById("tabelaRegistros");
+    tbody.innerHTML = "";
+    document.getElementById("selectAll").checked = false;
+    atualizarBarraSelecao();
+
+    if (!registros || registros.length === 0) {
+      tbody.innerHTML = "<tr><td colspan='9' style='text-align:center;'>Nenhum registro encontrado.</td></tr>";
+      return;
+    }
+
+    registros.forEach(item => {
+      const tr = document.createElement("tr");
+      const itemId = item.id;
+      const eq = item.equipamento || 'Headset';
+      const set = item.setor || '-';
+      const lac = item.lacre || '-';
+      const resp = item.responsavel || '-';
+      const cham = item.chamado || '-';
+      const dt = item.data_registro || '-';
+      const hr = item.hora_registro || '-';
+
+      tr.innerHTML = `
+        <td><strong>${eq}</strong></td>
+        <td>${set}</td>
+        <td>${lac}</td>
+        <td>${resp}</td>
+        <td>${cham}</td>
+        <td>${dt}</td>
+        <td>${hr}</td>
+        <td class="no-print col-acoes">
+          <div class="actions-cell">
+            <button class="btn-action btn-edit" onclick="prepararEdicao('${itemId}')">Editar</button>
+            <button class="btn-action btn-delete-icon" onclick="excluirRegistro('${itemId}')" title="Excluir">🗑️</button>
+          </div>
+        </td>
+        <td class="no-print col-check">
+          <input type="checkbox" class="row-checkbox custom-checkbox" value="${itemId}" onclick="atualizarBarraSelecao()">
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function alternarTodosCheckbox(source) {
+    const checkboxes = document.querySelectorAll('.row-checkbox');
+    checkboxes.forEach(cb => cb.checked = source.checked);
+    atualizarBarraSelecao();
+  }
+
+  function atualizarBarraSelecao() {
+    const selecionados = document.querySelectorAll('.row-checkbox:checked');
+    const bulkBar = document.getElementById("bulkActionsBar");
+    const countText = document.getElementById("selectedCountText");
+
+    if (selecionados.length > 0) {
+      bulkBar.style.display = "flex";
+      countText.innerText = `${selecionados.length} registro(s) selecionado(s)`;
+    } else {
+      bulkBar.style.display = "none";
+    }
+  }
+
+  async function excluirSelecionados() {
+    const selecionados = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(cb => cb.value);
+    if (selecionados.length === 0) return;
+
+    if (!confirm(`Tem certeza que deseja excluir os ${selecionados.length} registros selecionados?`)) {
+      return;
+    }
+
+    const { error } = await _supabase
+      .from('saidas_equipamentos')
+      .delete()
+      .in('id', selecionados);
+
+    if (error) {
+      mostrarErro("Erro ao excluir registros selecionados: " + error.message);
+    } else {
+      carregarDados();
+    }
+  }
+
+  function prepararEdicao(id) {
+    const item = registrosCache.find(r => String(r.id) === String(id));
+    if (!item) return;
+
+    document.getElementById("registroId").value = item.id;
+    document.getElementById("equipamento").value = item.equipamento;
+    document.getElementById("setor").value = item.setor;
+    document.getElementById("lacre").value = item.lacre;
+    document.getElementById("responsavel").value = item.responsavel === '-' ? '' : item.responsavel;
+    document.getElementById("chamado").value = item.chamado;
+    document.getElementById("dataRegistro").value = item.data_registro;
+    document.getElementById("horaRegistro").value = item.hora_registro;
+
+    document.getElementById("formTitle").innerText = "Editar Registro";
+    document.getElementById("btnSubmit").innerText = "Salvar Alterações";
+    document.getElementById("btnCancel").style.display = "block";
+    
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cancelarEdicao() {
+    document.getElementById("registroId").value = "";
+    document.getElementById("formSaida").reset();
+    document.getElementById("formTitle").innerText = "Novo Registro";
+    document.getElementById("btnSubmit").innerText = "Registrar Saída";
+    document.getElementById("btnCancel").style.display = "none";
+    inputData.valueAsDate = new Date();
+    atualizarHoraAtual();
+  }
+
+  async function excluirRegistro(id) {
+    if (!confirm("Tem certeza que deseja excluir este registro?")) return;
+
+    const { error } = await _supabase
+      .from('saidas_equipamentos')
+      .delete()
+      .eq('id', id);
+
+    if (error) {
+      mostrarErro("Erro ao excluir registro: " + error.message);
+    } else {
+      carregarDados();
+    }
+  }
+
+  function calcularContagemPorSetor(registros) {
+    const contagem = {};
+    setoresValidos.forEach(s => contagem[s] = 0);
+
+    registros.forEach(r => {
+      const setorRegistro = (r.setor || '').trim().toUpperCase();
+      if (!setorRegistro) return;
+      if (Object.prototype.hasOwnProperty.call(contagem, setorRegistro)) {
+        contagem[setorRegistro]++;
+      } else {
+        contagem[setorRegistro] = (contagem[setorRegistro] || 0) + 1;
+      }
+    });
+
+    return contagem;
+  }
+
+  function renderizarEstatisticas(registros) {
+    const container = document.getElementById("statsContainer");
+    container.innerHTML = "";
+
+    const total = registros.length;
+    const contagem = calcularContagemPorSetor(registros);
+    const listaSetores = Array.from(new Set([...setoresValidos, ...Object.keys(contagem)]));
+
+    listaSetores.forEach(setor => {
+      const qtd = contagem[setor] || 0;
+      const pct = total > 0 ? ((qtd / total) * 100).toFixed(1) : "0.0";
+
+      const card = document.createElement("div");
+      card.className = "stat-card";
+      card.innerHTML = `
+        <h4>${setor}</h4>
+        <div class="val">${qtd}</div>
+        <div class="pct">${pct}% do total</div>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  function exportarPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    const dataInicio = document.getElementById("pdfDataInicio").value;
+    const dataFim = document.getElementById("pdfDataFim").value;
+
+    let registrosFiltrados = [...registrosCache];
+    let textoSubtitulo = "Período: Todo o Histórico";
+
+    if (dataInicio && dataFim) {
+      registrosFiltrados = registrosFiltrados.filter(r => r.data_registro >= dataInicio && r.data_registro <= dataFim);
+      textoSubtitulo = `Período: ${dataInicio.split('-').reverse().join('/')} até ${dataFim.split('-').reverse().join('/')}`;
+    } else if (dataInicio) {
+      registrosFiltrados = registrosFiltrados.filter(r => r.data_registro >= dataInicio);
+      textoSubtitulo = `Período: A partir de ${dataInicio.split('-').reverse().join('/')}`;
+    } else if (dataFim) {
+      registrosFiltrados = registrosFiltrados.filter(r => r.data_registro <= dataFim);
+      textoSubtitulo = `Período: Até ${dataFim.split('-').reverse().join('/')}`;
+    }
+
+    if (registrosFiltrados.length === 0) {
+      alert("Nenhum registro encontrado para o período selecionado.");
+      return;
+    }
+
+    doc.setFontSize(16);
+    doc.setTextColor(220, 38, 38);
+    doc.text("Controle de Saída de Equipamentos", 14, 18);
+
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(textoSubtitulo, 14, 25);
+
+    const totalPeriodo = registrosFiltrados.length;
+    const contagemPeriodo = calcularContagemPorSetor(registrosFiltrados);
+    const listaSetoresPeriodo = Array.from(new Set([...setoresValidos, ...Object.keys(contagemPeriodo)]));
+
+    const colunasStats = ["Setor", "Quantidade", "Porcentagem"];
+    const linhasStats = listaSetoresPeriodo.map(setor => {
+      const qtd = contagemPeriodo[setor] || 0;
+      const pct = totalPeriodo > 0 ? ((qtd / totalPeriodo) * 100).toFixed(1) : "0.0";
+      return [setor, qtd.toString(), `${pct}%`];
+    });
+
+    linhasStats.push(["TOTAL GERAL", totalPeriodo.toString(), "100%"]);
+
+    doc.setFontSize(12);
+    doc.setTextColor(31, 41, 55);
+    doc.text("Resumo de Operações por Setor", 14, 34);
+
+    doc.autoTable({
+      startY: 37,
+      head: [colunasStats],
+      body: linhasStats,
+      headStyles: { fillColor: [75, 85, 99] },
+      alternateRowStyles: { fillColor: [243, 244, 246] },
+      styles: { fontSize: 8, cellPadding: 2 }
+    });
+
+    const finalYStats = doc.lastAutoTable.finalY + 10;
+    doc.text("Detalhamento dos Registros", 14, finalYStats);
+
+    const colunas = ["Equipamento", "Setor", "Lacre", "Responsável", "Chamado", "Data", "Hora"];
+    const linhas = registrosFiltrados.map(r => [
+      r.equipamento || '-',
+      r.setor || '-',
+      r.lacre || '-',
+      r.responsavel || '-',
+      r.chamado || '-',
+      r.data_registro || '-',
+      r.hora_registro || '-'
+    ]);
+
+    doc.autoTable({
+      startY: finalYStats + 3,
+      head: [colunas],
+      body: linhas,
+      headStyles: { fillColor: [220, 38, 38] },
+      alternateRowStyles: { fillColor: [255, 245, 245] },
+      styles: { fontSize: 8, cellPadding: 2.5 }
+    });
+
+    doc.save(`relatorio_saida_equipamentos.pdf`);
+  }
+
+  verificarSessao();
+</script>
+</body>
+</html>
