@@ -433,6 +433,7 @@
               <option value="SEST/SENAT/TREINAMENTO">SEST/SENAT/TREINAMENTO</option>
               <option value="BS CASH">BS CASH</option>
               <option value="REAL HOSPITAL PORTUGUÊS">REAL HOSPITAL PORTUGUÊS</option>
+              <option value="CAU">CAU</option>
               <option value="SEFAZ">SEFAZ</option>
               <option value="SEFAZ RS">SEFAZ RS</option>
               <option value="EMLURB/DEFESA CIVIL">EMLURB/DEFESA CIVIL</option>
@@ -530,7 +531,7 @@
 
   const setoresValidos = [
     "MOURA", "LIGMINAS", "ME", "SEST/SENAT", "SEST/SENAT/TREINAMENTO",
-    "BS CASH", "REAL HOSPITAL PORTUGUÊS", "SEFAZ", "SEFAZ RS",
+    "BS CASH", "REAL HOSPITAL PORTUGUÊS", "CAU", "SEFAZ", "SEFAZ RS",
     "EMLURB/DEFESA CIVIL", "C. DO VALE / EMLURB / D. CIVIL",
     "IPSEMG", "DETRAN", "RH", "SEBRAE BA"
   ];
@@ -802,4 +803,110 @@
 
     const total = registros.length;
     const contagem = calcularContagemPorSetor(registros);
-    const listaSetores = Array.from(new Set([...set
+    const listaSetores = Array.from(new Set([...setoresValidos, ...Object.keys(contagem)]));
+
+    listaSetores.forEach(setor => {
+      const qtd = contagem[setor] || 0;
+      const pct = total > 0 ? ((qtd / total) * 100).toFixed(1) : "0.0";
+
+      const card = document.createElement("div");
+      card.className = "stat-card";
+      card.innerHTML = `
+        <h4>${setor}</h4>
+        <div class="val">${qtd}</div>
+        <div class="pct">${pct}% do total</div>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  function exportarPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    const dataInicio = document.getElementById("pdfDataInicio").value;
+    const dataFim = document.getElementById("pdfDataFim").value;
+
+    let registrosFiltrados = [...registrosCache];
+    let textoSubtitulo = "Período: Todo o Histórico";
+
+    if (dataInicio && dataFim) {
+      registrosFiltrados = registrosFiltrados.filter(r => r.data_registro >= dataInicio && r.data_registro <= dataFim);
+      textoSubtitulo = `Período: ${dataInicio.split('-').reverse().join('/')} até ${dataFim.split('-').reverse().join('/')}`;
+    } else if (dataInicio) {
+      registrosFiltrados = registrosFiltrados.filter(r => r.data_registro >= dataInicio);
+      textoSubtitulo = `Período: A partir de ${dataInicio.split('-').reverse().join('/')}`;
+    } else if (dataFim) {
+      registrosFiltrados = registrosFiltrados.filter(r => r.data_registro <= dataFim);
+      textoSubtitulo = `Período: Até ${dataFim.split('-').reverse().join('/')}`;
+    }
+
+    if (registrosFiltrados.length === 0) {
+      alert("Nenhum registro encontrado para o período selecionado.");
+      return;
+    }
+
+    doc.setFontSize(16);
+    doc.setTextColor(220, 38, 38);
+    doc.text("Controle de Saída de Equipamentos", 14, 18);
+
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(textoSubtitulo, 14, 25);
+
+    const totalPeriodo = registrosFiltrados.length;
+    const contagemPeriodo = calcularContagemPorSetor(registrosFiltrados);
+    const listaSetoresPeriodo = Array.from(new Set([...setoresValidos, ...Object.keys(contagemPeriodo)]));
+
+    const colunasStats = ["Setor", "Quantidade", "Porcentagem"];
+    const linhasStats = listaSetoresPeriodo.map(setor => {
+      const qtd = contagemPeriodo[setor] || 0;
+      const pct = totalPeriodo > 0 ? ((qtd / totalPeriodo) * 100).toFixed(1) : "0.0";
+      return [setor, qtd.toString(), `${pct}%`];
+    });
+
+    linhasStats.push(["TOTAL GERAL", totalPeriodo.toString(), "100%"]);
+
+    doc.setFontSize(12);
+    doc.setTextColor(31, 41, 55);
+    doc.text("Resumo de Operações por Setor", 14, 34);
+
+    doc.autoTable({
+      startY: 37,
+      head: [colunasStats],
+      body: linhasStats,
+      headStyles: { fillColor: [75, 85, 99] },
+      alternateRowStyles: { fillColor: [243, 244, 246] },
+      styles: { fontSize: 8, cellPadding: 2 }
+    });
+
+    const finalYStats = doc.lastAutoTable.finalY + 10;
+    doc.text("Detalhamento dos Registros", 14, finalYStats);
+
+    const colunas = ["Equipamento", "Setor", "Lacre", "Responsável", "Chamado", "Data", "Hora"];
+    const linhas = registrosFiltrados.map(r => [
+      r.equipamento || '-',
+      r.setor || '-',
+      r.lacre || '-',
+      r.responsavel || '-',
+      r.chamado || '-',
+      r.data_registro || '-',
+      r.hora_registro || '-'
+    ]);
+
+    doc.autoTable({
+      startY: finalYStats + 3,
+      head: [colunas],
+      body: linhas,
+      headStyles: { fillColor: [220, 38, 38] },
+      alternateRowStyles: { fillColor: [255, 245, 245] },
+      styles: { fontSize: 8, cellPadding: 2.5 }
+    });
+
+    doc.save(`relatorio_saida_equipamentos.pdf`);
+  }
+
+  verificarSessao();
+</script>
+</body>
+</html>
