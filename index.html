@@ -272,7 +272,6 @@
       background-color: #b91c1c;
     }
 
-    /* ESTILOS DE LARGURA E VISIBILIDADE DAS AÇÕES E CHECKBOX */
     th.col-acoes, td.col-acoes {
       width: 110px !important;
       text-align: center;
@@ -431,8 +430,8 @@
               <option value="LIGMINAS">LIGMINAS</option>
               <option value="ME">ME</option>
               <option value="SEST/SENAT">SEST/SENAT</option>
+              <option value="SEST/SENAT/TREINAMENTO">SEST/SENAT/TREINAMENTO</option>
               <option value="BS CASH">BS CASH</option>
-              <option value="SEST/SENAT">SEST/SENAT/TREINAMENTO </option>
               <option value="SEFAZ">SEFAZ</option>
               <option value="SEFAZ RS">SEFAZ RS</option>
               <option value="EMLURB/DEFESA CIVIL">EMLURB/DEFESA CIVIL</option>
@@ -485,7 +484,6 @@
     <div class="card">
       <h2>Histórico e Relatório PDF</h2>
 
-      <!-- Filtro de Datas para o PDF -->
       <div class="pdf-filter-box no-print">
         <div class="form-group">
           <label for="pdfDataInicio">Data Inicial (Opcional):</label>
@@ -498,7 +496,6 @@
         <button class="btn-export-pdf" onclick="exportarPDF()">📄 Exportar Relatório (PDF)</button>
       </div>
 
-      <!-- PAINEL DE EXCLUSÃO EM MASSA -->
       <div id="bulkActionsBar" class="bulk-actions-bar no-print">
         <span id="selectedCountText">0 itens selecionados</span>
         <button class="btn-action btn-delete-icon" onclick="excluirSelecionados()" style="padding: 8px 12px;">🗑️ Excluir Selecionados</button>
@@ -531,8 +528,9 @@
   const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
   const setoresValidos = [
-    "MOURA", "LIGMINAS", "ME", "SEST/SENAT","SEST/SENAT/TREINAMENTO", "SEFAZ", "SEFAZ RS", "BS CASH",
-    "EMLURB/DEFESA CIVIL", "C. DO VALE / EMLURB / D. CIVIL", "IPSEMG", "DETRAN", "RH", "SEBRAE BA"
+    "MOURA", "LIGMINAS", "ME", "SEST/SENAT", "SEST/SENAT/TREINAMENTO", "BS CASH",
+    "SEFAZ", "SEFAZ RS", "EMLURB/DEFESA CIVIL", "C. DO VALE / EMLURB / D. CIVIL",
+    "IPSEMG", "DETRAN", "RH", "SEBRAE BA"
   ];
   let registrosCache = [];
 
@@ -597,7 +595,7 @@
 
     const dados = {
       equipamento: document.getElementById("equipamento").value,
-      setor: document.getElementById("setor").value,
+      setor: document.getElementById("setor").value.trim().toUpperCase(),
       lacre: document.getElementById("lacre").value,
       responsavel: respValue !== "" ? respValue : "-",
       chamado: document.getElementById("chamado").value,
@@ -606,7 +604,7 @@
     };
 
     if (registroId) {
-      const { data, error } = await _supabase
+      const { error } = await _supabase
         .from('saidas_equipamentos')
         .update(dados)
         .eq('id', registroId);
@@ -619,7 +617,7 @@
         carregarDados();
       }
     } else {
-      const { data, error } = await _supabase
+      const { error } = await _supabase
         .from('saidas_equipamentos')
         .insert([dados]);
 
@@ -695,7 +693,6 @@
     });
   }
 
-  // GERENCIAMENTO DA SELEÇÃO MÚLTIPLA
   function alternarTodosCheckbox(source) {
     const checkboxes = document.querySelectorAll('.row-checkbox');
     checkboxes.forEach(cb => cb.checked = source.checked);
@@ -717,7 +714,6 @@
 
   async function excluirSelecionados() {
     const selecionados = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(cb => cb.value);
-    
     if (selecionados.length === 0) return;
 
     if (!confirm(`Tem certeza que deseja excluir os ${selecionados.length} registros selecionados?`)) {
@@ -781,26 +777,29 @@
     }
   }
 
+  function calcularContagemPorSetor(registros) {
+    const contagem = {};
+    setoresValidos.forEach(s => contagem[s] = 0);
+
+    registros.forEach(r => {
+      const setorRegistro = (r.setor || '').trim().toUpperCase();
+      if (!setorRegistro) return;
+      if (Object.prototype.hasOwnProperty.call(contagem, setorRegistro)) {
+        contagem[setorRegistro]++;
+      } else {
+        contagem[setorRegistro] = (contagem[setorRegistro] || 0) + 1;
+      }
+    });
+
+    return contagem;
+  }
+
   function renderizarEstatisticas(registros) {
     const container = document.getElementById("statsContainer");
     container.innerHTML = "";
 
     const total = registros.length;
-    const contagem = {};
-
-    setoresValidos.forEach(s => contagem[s] = 0);
-
-    registros.forEach(r => {
-      const setorRegistro = (r.setor || '').trim().toUpperCase();
-      const chaveEncontrada = setoresValidos.find(s => s === setorRegistro);
-      if (chaveEncontrada) {
-        contagem[chaveEncontrada]++;
-      } else {
-        if (!contagem[setorRegistro]) contagem[setorRegistro] = 0;
-        contagem[setorRegistro]++;
-      }
-    });
-
+    const contagem = calcularContagemPorSetor(registros);
     const listaSetores = Array.from(new Set([...setoresValidos, ...Object.keys(contagem)]));
 
     listaSetores.forEach(setor => {
@@ -853,20 +852,7 @@
     doc.text(textoSubtitulo, 14, 25);
 
     const totalPeriodo = registrosFiltrados.length;
-    const contagemPeriodo = {};
-    setoresValidos.forEach(s => contagemPeriodo[s] = 0);
-
-    registrosFiltrados.forEach(r => {
-      const setorReg = (r.setor || '').trim().toUpperCase();
-      const chave = setoresValidos.find(s => s === setorReg);
-      if (chave) {
-        contagemPeriodo[chave]++;
-      } else {
-        if (!contagemPeriodo[setorReg]) contagemPeriodo[setorReg] = 0;
-        contagemPeriodo[setorReg]++;
-      }
-    });
-
+    const contagemPeriodo = calcularContagemPorSetor(registrosFiltrados);
     const listaSetoresPeriodo = Array.from(new Set([...setoresValidos, ...Object.keys(contagemPeriodo)]));
 
     const colunasStats = ["Setor", "Quantidade", "Porcentagem"];
